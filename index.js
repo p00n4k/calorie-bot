@@ -187,7 +187,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const totalCal = data.reduce((sum, row) => sum + row.cal, 0);
       const list = data.map((row, i) => `${i + 1}. ${row.user_input} (${row.cal} kcal)`).join('\n');
 
-      await interaction.reply(`📋 **รายการวันนี้**\n${list}\n\n🔥 รวม: **${totalCal} kcal**`);
+      await interaction.reply(`📋 **รายการวันนี้**\n${list}\n\n🔥 รวม: **${totalCal} kcal**\n${buildDailyLimitMessage(totalCal)}`);
     } catch (err) {
       console.error(err);
       await interaction.reply('❌ ไม่สามารถดึงข้อมูลได้');
