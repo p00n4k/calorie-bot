@@ -5,32 +5,30 @@ const commands = [
   new SlashCommandBuilder()
     .setName('meal_m')
     .setDescription('บันทึกชื่ออาหารและแคลอรี่')
-    .addStringOption(option =>
+    .addStringOption((option) =>
       option
         .setName('food')
         .setDescription('ชื่ออาหาร เช่น ข้าวกะเพรา')
-        .setRequired(true)
+        .setRequired(true),
     )
-    .addNumberOption(option =>
+    .addNumberOption((option) =>
       option
         .setName('calories')
         .setDescription('จำนวนแคลอรี่')
-        .setRequired(true)
+        .setRequired(true),
     ),
 
   new SlashCommandBuilder()
     .setName('meal')
     .setDescription('เพิ่มรายการอาหารและให้ Gemini ช่วยประมาณแคล')
-    .addStringOption(option =>
+    .addStringOption((option) =>
       option
         .setName('text')
         .setDescription('เช่น ข้าวกะเพราไก่ไข่ดาว 1 จาน')
-        .setRequired(true)
+        .setRequired(true),
     ),
 
-  new SlashCommandBuilder()
-    .setName('today')
-    .setDescription('ดูยอดแคลวันนี้'),
+  new SlashCommandBuilder().setName('today').setDescription('ดูยอดแคลวันนี้'),
 
   new SlashCommandBuilder()
     .setName('undo')
@@ -46,8 +44,8 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('help')
-    .setDescription('ดูวิธีใช้คำสั่งทั้งหมด')
-].map(command => command.toJSON());
+    .setDescription('ดูวิธีใช้คำสั่งทั้งหมด'),
+].map((command) => command.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
 
@@ -58,9 +56,9 @@ async function main() {
     await rest.put(
       Routes.applicationGuildCommands(
         process.env.DISCORD_CLIENT_ID,
-        process.env.DISCORD_GUILD_ID
+        process.env.DISCORD_GUILD_ID,
       ),
-      { body: commands }
+      { body: commands },
     );
 
     console.log('Slash commands deployed successfully.');

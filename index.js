@@ -4,7 +4,10 @@ import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 import { createClient } from '@supabase/supabase-js';
 
 // --- Supabase Setup ---
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_KEY,
+);
 const DAILY_CALORIE_LIMIT = 2200;
 
 // --- Discord Client Setup ---
@@ -14,12 +17,11 @@ const client = new Client({
 
 // --- Gemini API Setup ---
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 // --- Helper Functions ---
 
 async function estimateCaloriesFromText(foodText) {
-  const modelName = 'gemini-2.5-flash';
-
   const schema = {
     type: SchemaType.OBJECT,
     properties: {
@@ -30,24 +32,26 @@ async function estimateCaloriesFromText(foodText) {
           properties: {
             name: { type: SchemaType.STRING },
             quantity: { type: SchemaType.STRING },
-            calories: { type: SchemaType.NUMBER }
+            calories: { type: SchemaType.NUMBER },
           },
-          required: ['name', 'quantity', 'calories']
-        }
+          required: ['name', 'quantity', 'calories'],
+        },
       },
       total_calories: { type: SchemaType.NUMBER },
-      note: { type: SchemaType.STRING }
+      note: { type: SchemaType.STRING },
+      nutrition_summary: { type: SchemaType.STRING },
     },
-    required: ['items', 'total_calories', 'note']
+    required: ['items', 'total_calories', 'note', 'nutrition_summary'],
   };
 
   const model = genAI.getGenerativeModel({
-    model: modelName,
-    systemInstruction: 'คุณเป็นผู้ช่วยประเมินแคลอรี่อาหารไทย ตอบกลับเป็น JSON เท่านั้น',
+    model: GEMINI_MODEL,
+    systemInstruction:
+      'คุณเป็นผู้ช่วยประเมินแคลอรี่อาหารไทยและสรุปข้อมูลโภชนาการเบื้องต้น ตอบกลับเป็น JSON เท่านั้น โดยต้องประเมินรายการอาหาร ปริมาณ แคลอรี่รวม พร้อมสรุปโภชนาการแบบสั้น เช่น โปรตีน คาร์บ ไขมัน หรือข้อสังเกตเรื่องสมดุลอาหาร หากไม่แน่ใจให้ระบุว่าเป็นค่าประมาณ',
     generationConfig: {
-      responseMimeType: "application/json",
+      responseMimeType: 'application/json',
       responseSchema: schema,
-    }
+    },
   });
 
   const result = await model.generateContent(`ประเมิน: ${foodText}`);
@@ -59,7 +63,7 @@ function getTodayDateRange() {
 
   return {
     start: `${today}T00:00:00Z`,
-    end: `${today}T23:59:59Z`
+    end: `${today}T23:59:59Z`,
   };
 }
 
@@ -100,7 +104,7 @@ client.once(Events.ClientReady, () => {
   console.log('✅ Bot with Supabase is ready!');
 });
 
-client.on(Events.InteractionCreate, async interaction => {
+client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
 
   // --- คำสั่ง /meal_m ---
@@ -109,23 +113,25 @@ client.on(Events.InteractionCreate, async interaction => {
       await interaction.deferReply();
       const food = interaction.options.getString('food', true);
       const calories = interaction.options.getNumber('calories', true);
-      
-      const { error } = await supabase
-        .from('calorie_logs')
-        .insert([{
+
+      const { error } = await supabase.from('calorie_logs').insert([
+        {
           username: interaction.user.username,
           user_input: food,
           gemini_output: null,
-          cal: calories
-        }]);
+          cal: calories,
+        },
+      ]);
 
       if (error) throw error;
 
-      const totalCaloriesToday = await getTodayTotalCalories(interaction.user.username);
+      const totalCaloriesToday = await getTodayTotalCalories(
+        interaction.user.username,
+      );
 
       await interaction.editReply(
         `🍴 บันทึกเรียบร้อย: **${food}** - **${calories} kcal**\n` +
-        `${buildDailyLimitMessage(totalCaloriesToday)}`
+          `${buildDailyLimitMessage(totalCaloriesToday)}`,
       );
     } catch (err) {
       console.error(err);
@@ -138,26 +144,29 @@ client.on(Events.InteractionCreate, async interaction => {
     try {
       await interaction.deferReply();
       const text = interaction.options.getString('text', true);
-      
+
       const aiResult = await estimateCaloriesFromText(text);
 
-      const { error } = await supabase
-        .from('calorie_logs')
-        .insert([{
+      const { error } = await supabase.from('calorie_logs').insert([
+        {
           username: interaction.user.username,
           user_input: text,
           gemini_output: JSON.stringify(aiResult.items),
-          cal: aiResult.total_calories
-        }]);
+          cal: aiResult.total_calories,
+        },
+      ]);
 
       if (error) throw error;
 
-      const totalCaloriesToday = await getTodayTotalCalories(interaction.user.username);
+      const totalCaloriesToday = await getTodayTotalCalories(
+        interaction.user.username,
+      );
 
       await interaction.editReply(
         `🍴 บันทึกเรียบร้อย: **${aiResult.total_calories} kcal**\n` +
-        `💡 ${aiResult.note}\n` +
-        `${buildDailyLimitMessage(totalCaloriesToday)}`
+          `💡 ${aiResult.note}\n` +
+          `🥗 ${aiResult.nutrition_summary}\n` +
+          `${buildDailyLimitMessage(totalCaloriesToday)}`,
       );
     } catch (err) {
       console.error(err);
@@ -185,9 +194,13 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const totalCal = data.reduce((sum, row) => sum + row.cal, 0);
-      const list = data.map((row, i) => `${i + 1}. ${row.user_input} (${row.cal} kcal)`).join('\n');
+      const list = data
+        .map((row, i) => `${i + 1}. ${row.user_input} (${row.cal} kcal)`)
+        .join('\n');
 
-      await interaction.reply(`📋 **รายการวันนี้**\n${list}\n\n🔥 รวม: **${totalCal} kcal**\n${buildDailyLimitMessage(totalCal)}`);
+      await interaction.reply(
+        `📋 **รายการวันนี้**\n${list}\n\n🔥 รวม: **${totalCal} kcal**\n${buildDailyLimitMessage(totalCal)}`,
+      );
     } catch (err) {
       console.error(err);
       await interaction.reply('❌ ไม่สามารถดึงข้อมูลได้');
@@ -217,7 +230,9 @@ client.on(Events.InteractionCreate, async interaction => {
 
       if (deleteError) throw deleteError;
 
-      await interaction.reply(`🗑️ ลบรายการล่าสุด: **"${lastItem.user_input}"** เรียบร้อย`);
+      await interaction.reply(
+        `🗑️ ลบรายการล่าสุด: **"${lastItem.user_input}"** เรียบร้อย`,
+      );
     } catch (err) {
       console.error(err);
       await interaction.reply('❌ เกิดข้อผิดพลาดในการลบข้อมูล');
@@ -249,7 +264,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
       // Group by date
       const dailyData = {};
-      data.forEach(row => {
+      data.forEach((row) => {
         const date = row.datetime.split('T')[0];
         if (!dailyData[date]) dailyData[date] = { items: [], total: 0 };
         dailyData[date].items.push(`${row.user_input} (${row.cal} kcal)`);
@@ -257,11 +272,15 @@ client.on(Events.InteractionCreate, async interaction => {
       });
 
       const totalCalWeek = data.reduce((sum, row) => sum + row.cal, 0);
-      const avgCalWeek = Math.round(totalCalWeek / Object.keys(dailyData).length);
+      const avgCalWeek = Math.round(
+        totalCalWeek / Object.keys(dailyData).length,
+      );
 
       let summary = '📊 **รายสรุปรายสัปดาห์**\n\n';
       Object.entries(dailyData).forEach(([date, dayData]) => {
-        const dayName = new Date(date).toLocaleDateString('th-TH', { weekday: 'short' });
+        const dayName = new Date(date).toLocaleDateString('th-TH', {
+          weekday: 'short',
+        });
         summary += `${dayName} (${date}): **${dayData.total} kcal**\n`;
       });
 
@@ -299,7 +318,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
       // Group by date
       const dailyData = {};
-      data.forEach(row => {
+      data.forEach((row) => {
         const date = row.datetime.split('T')[0];
         if (!dailyData[date]) dailyData[date] = { items: [], total: 0 };
         dailyData[date].items.push(`${row.user_input} (${row.cal} kcal)`);
@@ -307,17 +326,25 @@ client.on(Events.InteractionCreate, async interaction => {
       });
 
       const totalCalMonth = data.reduce((sum, row) => sum + row.cal, 0);
-      const avgCalMonth = Math.round(totalCalMonth / Object.keys(dailyData).length);
-      const maxDayData = Object.entries(dailyData).reduce((max, [date, dayData]) => 
-        dayData.total > (max.total || 0) ? { date, total: dayData.total } : max
-      , {});
+      const avgCalMonth = Math.round(
+        totalCalMonth / Object.keys(dailyData).length,
+      );
+      const maxDayData = Object.entries(dailyData).reduce(
+        (max, [date, dayData]) =>
+          dayData.total > (max.total || 0)
+            ? { date, total: dayData.total }
+            : max,
+        {},
+      );
 
       let summary = '📊 **รายสรุปรายเดือน**\n\n';
-      
+
       // Show only summary for month (to keep message short)
-      Object.entries(dailyData).slice(0, 10).forEach(([date, dayData]) => {
-        summary += `${date}: **${dayData.total} kcal**\n`;
-      });
+      Object.entries(dailyData)
+        .slice(0, 10)
+        .forEach(([date, dayData]) => {
+          summary += `${date}: **${dayData.total} kcal**\n`;
+        });
 
       if (Object.keys(dailyData).length > 10) {
         summary += `... และอีก ${Object.keys(dailyData).length - 10} วัน\n`;
@@ -344,8 +371,8 @@ client.on(Events.InteractionCreate, async interaction => {
    ใช้เมื่อคุณรู้จำนวนแคลอรี่แล้ว
    ตัวอย่าง: \`/meal_m food:ข้าวกะเพรา calories:200\`
 
-🤖 **/meal** - ประเมินแคลอรี่จากคำอธิบาย
-   ใช้ Gemini AI เพื่อวิเคราะห์อาหารจากคำบรรยาย
+🤖 **/meal** - ประเมินแคลอรี่และสรุปโภชนาการ
+  ใช้ Gemini AI เพื่อวิเคราะห์อาหารจากคำบรรยาย พร้อมสรุปโภชนาการเบื้องต้น
    ตัวอย่าง: \`/meal text:ข้าวกะเพราไก่ไข่ดาว 1 จาน\`
 
 📋 **/today** - ดูรายการอาหารของวันนี้
